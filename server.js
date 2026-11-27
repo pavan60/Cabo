@@ -81,10 +81,8 @@ function request(body) {
   if (body.type === 'create') {
     if (game) return error('This room name is already in use.', 409);
     const seats = Math.max(3, Math.min(5, Number(body.seats) || 3));
-    const roster = [...new Set(String(body.roster || '').split(',').map(item => item.trim()).filter(Boolean).map(item => item.slice(0, 18)))];
-    if (roster.length !== seats || !roster.some(item => item.toLowerCase() === name.toLowerCase())) return error('Add exactly the selected number of unique player names, including your own.');
     const deck = makeDeck();
-    game = { room, seats, roster, deck, discard: [deck.pop()], players: [{ id: session, name, cards: deal(deck), lastSeen: Date.now() }], turn: 0, pending: null, finalTurns: 0, previewUntil: Number.POSITIVE_INFINITY, finished: false, message: `${name} created the room.` };
+    game = { room, seats, deck, discard: [deck.pop()], players: [{ id: session, name, cards: deal(deck), lastSeen: Date.now() }], turn: 0, pending: null, finalTurns: 0, previewUntil: Number.POSITIVE_INFINITY, finished: false, message: `${name} created the room.` };
     rooms.set(room, game);
     return [200, view(game, session)];
   }
@@ -93,7 +91,7 @@ function request(body) {
   if (body.type === 'join') {
     if (!player) {
       if (game.players.length >= game.seats) return error('This room is already full.', 409);
-      if (!game.roster.some(item => item.toLowerCase() === name.toLowerCase()) || game.players.some(item => item.name.toLowerCase() === name.toLowerCase())) return error('Use one of the player names reserved by the host.', 403);
+      if (game.players.some(item => item.name.toLowerCase() === name.toLowerCase())) return error('That player name is already in this room. Choose another one.', 409);
       player = { id: session, name, cards: deal(game.deck), lastSeen: Date.now() };
       game.players.push(player); game.message = `${name} joined the room.`;
       if (game.players.length === game.seats) {

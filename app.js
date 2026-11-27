@@ -12,6 +12,7 @@ $('backend').value = localStorage.getItem('cabo-backend') || '';
 function setMode(mode) {
   state.mode = mode; $('createTab').classList.toggle('active', mode === 'create'); $('joinTab').classList.toggle('active', mode === 'join');
   $('hostFields').hidden = mode !== 'create'; $('enter').textContent = mode === 'create' ? 'Create room' : 'Join room';
+  $('lobbyError').textContent = mode === 'create' ? 'Choose a unique room name, then invite your friends to join it.' : 'Enter the room name and choose the name you want to play with.';
 }
 $('createTab').onclick = () => setMode('create'); $('joinTab').onclick = () => setMode('join');
 $('leave').onclick = () => { clearInterval(state.poller); state.game = null; $('board').hidden = true; $('lobby').hidden = false; };
@@ -26,11 +27,13 @@ async function call(body, quiet = false) {
   return data;
 }
 $('enter').onclick = async () => {
+  const button = $('enter'); const originalText = state.mode === 'create' ? 'Create room' : 'Join room';
   try {
-    const body = state.mode === 'create' ? sendBody({ type: 'create', seats: $('seats').value, roster: $('roster').value }) : sendBody({ type: 'join' });
+    button.disabled = true; button.textContent = state.mode === 'create' ? 'Creating room...' : 'Joining room...';
+    const body = state.mode === 'create' ? sendBody({ type: 'create', seats: $('seats').value }) : sendBody({ type: 'join' });
     await call(body); $('lobbyError').textContent = ''; $('roomLabel').textContent = `Room: ${$('room').value}`; $('lobby').hidden = true; $('board').hidden = false;
     clearInterval(state.poller); state.poller = setInterval(() => call(sendBody({ type: 'state' }), true).catch(() => {}), 2000);
-  } catch (error) { $('lobbyError').textContent = error.message; }
+  } catch (error) { $('lobbyError').textContent = error.message; button.disabled = false; button.textContent = originalText; }
 };
 function move(payload) { call(sendBody({ type: 'move', ...payload })).catch(error => { $('prompt').textContent = error.message; }); }
 function addButton(text, handler) { const button = document.createElement('button'); button.textContent = text; button.onclick = handler; $('actions').append(button); }

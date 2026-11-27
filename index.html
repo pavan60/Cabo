@@ -8,7 +8,7 @@
     <label>Your name <input id="name" maxlength="18" placeholder="Your name"></label>
     <label>Room name <input id="room" maxlength="28" placeholder="friday-cabo"></label>
     <div class="tabs"><button class="active" id="createTab">Create</button><button id="joinTab">Join</button></div>
-    <div id="hostFields"><label>Players <select id="seats"><option value="3">3 players</option><option value="4">4 players</option><option value="5">5 players</option></select></label><label>Reserved player names <input id="roster" placeholder="You, Asha, Mira"></label><p class="hint">Include your own name and separate each player with a comma.</p></div>
+    <div id="hostFields"><label>Players <select id="seats"><option value="3">3 players</option><option value="4">4 players</option><option value="5">5 players</option></select></label><p class="hint">Each player chooses their own name when joining the room.</p></div>
     <button class="primary" id="enter">Create room</button><p class="error" id="lobbyError"></p>
   </section>
   <section id="board" hidden><div class="status"><span id="roomLabel"></span><span id="turnLabel"></span><span id="deckLabel"></span><span id="message"></span></div>
