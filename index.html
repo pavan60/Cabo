@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="A multiplayer implementation of the Cabo memory card game."><title>Cabo Rooms</title><link rel="stylesheet" href="styles.css"></head>
+<body><main class="shell">
+  <header><div><p class="eyebrow">Multiplayer memory card game</p><h1>Cabo</h1></div><button class="quiet" id="leave">Leave room</button></header>
+  <section class="lobby" id="lobby"><h2>Gather the table</h2>
+    <label>Backend URL <input id="backend" inputmode="url" placeholder="https://your-service.onrender.com"></label>
+    <label>Your name <input id="name" maxlength="18" placeholder="Your name"></label>
+    <label>Room name <input id="room" maxlength="28" placeholder="friday-cabo"></label>
+    <div class="tabs"><button class="active" id="createTab">Create</button><button id="joinTab">Join</button></div>
+    <div id="hostFields"><label>Players <select id="seats"><option value="3">3 players</option><option value="4">4 players</option><option value="5">5 players</option></select></label><label>Reserved player names <input id="roster" placeholder="You, Asha, Mira"></label><p class="hint">Include your own name and separate each player with a comma.</p></div>
+    <button class="primary" id="enter">Create room</button><p class="error" id="lobbyError"></p>
+  </section>
+  <section id="board" hidden><div class="status"><span id="roomLabel"></span><span id="turnLabel"></span><span id="deckLabel"></span><span id="message"></span></div>
+    <section class="table"><div class="players" id="players"></div><div class="piles"><button class="pile back" id="deckPile" aria-label="Draw from deck">C<small>Draw</small></button><button class="pile" id="discardPile" aria-label="Take discard"><strong id="discardCard">-</strong><small>Discard</small></button></div></section>
+    <section class="action"><p id="prompt"></p><div id="actions"></div></section>
+  </section>
+</main><script src="app.js"></script></body></html>
