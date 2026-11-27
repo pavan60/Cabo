@@ -4,6 +4,7 @@ localStorage.setItem('cabo-session', state.session);
 const $ = id => document.getElementById(id);
 const api = () => $('backend').value.trim().replace(/\/$/, '');
 const rank = item => `${item.rank}${SUITS[item.suit]}`;
+const inlineCard = item => `<span class="inline-card ${['H', 'D'].includes(item.suit) ? 'red' : ''}">${rank(item)}</span>`;
 const mine = () => state.game?.players.find(player => player.id === state.session);
 const sendBody = extra => ({ room: $('room').value.trim(), name: $('name').value.trim(), session: state.session, ...extra });
 
@@ -78,18 +79,20 @@ function render() {
   $('turnLabel').textContent = game.finished ? 'Round complete' : (myTurn ? 'Your turn' : `${game.players.find(item => item.id === game.turn)?.name || 'Waiting'}'s turn`);
   $('deckLabel').textContent = `Deck: ${game.deckCount}`; $('message').textContent = game.message;
   $('discardCard').textContent = game.discard ? rank(game.discard) : '-';
+  $('discardCard').classList.toggle('red', Boolean(game.discard && ['H', 'D'].includes(game.discard.suit)));
   $('players').innerHTML = game.players.map(item => `<article class="player"><h3>${item.name}${item.id === state.session ? ' (you)' : ''}${item.score !== null ? ` — ${item.score}` : ` (${item.cardCount})`}</h3><div class="hand">${item.cards.map((card, index) => cardMarkup(card, item, index)).join('')}</div></article>`).join('');
   document.querySelectorAll('[data-player]').forEach(node => node.onclick = () => clickCard(game.players.find(item => item.id === node.dataset.player), Number(node.dataset.index)));
   const canDraw = myTurn && game.started && !game.pending && !game.finished;
   $('deckPile').disabled = !canDraw; $('discardPile').disabled = !canDraw || !game.discard;
   $('deckPile').onclick = () => move({ action: 'draw', source: 'deck' }); $('discardPile').onclick = () => move({ action: 'draw', source: 'discard' });
   $('actions').innerHTML = '';
-  if (!game.started) $('prompt').textContent = `Waiting for ${game.seats - game.players.length} more player(s).`;
+  if (game.preview) $('prompt').textContent = 'Memorize your two lower cards. They will turn face-down when the round begins.';
+  else if (!game.started) $('prompt').textContent = `Waiting for ${game.seats - game.players.length} more player(s).`;
   else if (game.finished) $('prompt').textContent = `Scores are shown. ${player.score === Math.min(...game.players.map(item => item.score)) ? 'You have the lowest total.' : 'Start a new room to play again.'}`;
   else if (!myTurn) $('prompt').textContent = 'Watch the table. Your hidden cards remain private.';
   else if (!game.pending) { $('prompt').textContent = 'Draw from the deck or take the discard card.'; addButton('Call Cabo', () => move({ action: 'cabo' })); }
   else {
-    const drawn = pendingType(); $('prompt').textContent = `You drew ${rank(game.pending.card)}.`; addButton('Discard', () => move({ action: 'discard' }));
+    const drawn = pendingType(); $('prompt').innerHTML = `You drew ${inlineCard(game.pending.card)}.`; addButton('Discard', () => move({ action: 'discard' }));
     if (state.matchMode) {
       const foreign = state.matchTargets.filter(target => target.player !== state.session);
       if (state.matchPhase === 'targets') {

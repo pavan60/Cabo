@@ -24,16 +24,20 @@ function expireRooms() {
   }
 }
 function view(game, viewer, reveal) {
-  const started = game.players.length === game.seats;
+  const fullTable = game.players.length === game.seats;
+  const preview = fullTable ? Date.now() < game.previewUntil : true;
+  const started = fullTable && !preview;
   const finished = game.finished;
   return {
     game: {
-      room: game.room, seats: game.seats, started, finished, message: game.message,
+      room: game.room, seats: game.seats, started, preview, finished, message: game.message,
       deckCount: game.deck.length, discard: game.discard.at(-1), turn: game.players[game.turn]?.id,
       pending: game.pending?.owner === viewer ? game.pending : null,
       players: game.players.map(player => ({
         id: player.id, name: player.name, cardCount: player.cards.length,
-        cards: (player.id === viewer || finished) ? player.cards : player.cards.map(item => ({ id: item.id })),
+        cards: finished
+          ? player.cards
+          : player.cards.map((item, index) => (player.id === viewer && preview && index >= 2 ? item : { id: item.id })),
         score: finished ? player.cards.reduce((total, item) => total + score(item), 0) : null
       }))
     },
@@ -80,7 +84,7 @@ function request(body) {
     const roster = [...new Set(String(body.roster || '').split(',').map(item => item.trim()).filter(Boolean).map(item => item.slice(0, 18)))];
     if (roster.length !== seats || !roster.some(item => item.toLowerCase() === name.toLowerCase())) return error('Add exactly the selected number of unique player names, including your own.');
     const deck = makeDeck();
-    game = { room, seats, roster, deck, discard: [deck.pop()], players: [{ id: session, name, cards: deal(deck), lastSeen: Date.now() }], turn: 0, pending: null, finalTurns: 0, finished: false, message: `${name} created the room.` };
+    game = { room, seats, roster, deck, discard: [deck.pop()], players: [{ id: session, name, cards: deal(deck), lastSeen: Date.now() }], turn: 0, pending: null, finalTurns: 0, previewUntil: Number.POSITIVE_INFINITY, finished: false, message: `${name} created the room.` };
     rooms.set(room, game);
     return [200, view(game, session)];
   }
@@ -92,6 +96,10 @@ function request(body) {
       if (!game.roster.some(item => item.toLowerCase() === name.toLowerCase()) || game.players.some(item => item.name.toLowerCase() === name.toLowerCase())) return error('Use one of the player names reserved by the host.', 403);
       player = { id: session, name, cards: deal(game.deck), lastSeen: Date.now() };
       game.players.push(player); game.message = `${name} joined the room.`;
+      if (game.players.length === game.seats) {
+        game.previewUntil = Date.now() + 7000;
+        game.message = 'Memorize your two lower cards. They will turn face-down in a few seconds.';
+      }
     }
     player.lastSeen = Date.now();
     return [200, view(game, session)];

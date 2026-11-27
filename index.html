@@ -12,7 +12,7 @@
     <button class="primary" id="enter">Create room</button><p class="error" id="lobbyError"></p>
   </section>
   <section id="board" hidden><div class="status"><span id="roomLabel"></span><span id="turnLabel"></span><span id="deckLabel"></span><span id="message"></span></div>
-    <section class="table"><div class="players" id="players"></div><div class="piles"><button class="pile back" id="deckPile" aria-label="Draw from deck">C<small>Draw</small></button><button class="pile" id="discardPile" aria-label="Take discard"><strong id="discardCard">-</strong><small>Discard</small></button></div></section>
+    <section class="table"><div class="players" id="players"></div><div class="piles"><button class="pile" id="deckPile" aria-label="Draw from deck"><span class="card-back pile-card" aria-hidden="true"><i>◆</i></span><small>Draw</small></button><button class="pile" id="discardPile" aria-label="Take discard"><span class="card pile-card" id="discardCard">-</span><small>Discard</small></button></div></section>
     <section class="action"><p id="prompt"></p><div id="actions"></div></section>
   </section>
 </main><script src="app.js"></script></body></html>
