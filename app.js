@@ -94,6 +94,7 @@ function render() {
     tray.innerHTML = `<span>Your draw</span>${drawnCardMarkup(game.pending.card, animate)}`;
     state.drawnCardId = game.pending.card.id;
   } else {
+    tray.replaceChildren();
     tray.hidden = true;
     state.drawnCardId = null;
   }
