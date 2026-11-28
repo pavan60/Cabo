@@ -34,6 +34,16 @@ function expireRooms() {
     if (game.players.every(player => now - player.lastSeen > 90000)) rooms.delete(id);
   }
 }
+function expirePendingTurns() {
+  const now = Date.now();
+  for (const game of rooms.values()) {
+    if (!game.pending?.expiresAt || game.pending.expiresAt > now || game.finished) continue;
+    const player = playerById(game, game.pending.owner);
+    game.discard.push(game.pending.card);
+    game.message = `${player.name}'s 15 seconds ended. Their drawn card was discarded.`;
+    nextTurn(game);
+  }
+}
 function view(game, viewer, reveal) {
   const fullTable = game.players.length === game.seats;
   const everyoneReady = fullTable && game.ready.length === game.seats;
@@ -44,7 +54,7 @@ function view(game, viewer, reveal) {
     game: {
       room: game.room, seats: game.seats, started, preview, ready: game.ready.includes(viewer), readyCount: game.ready.length, finished, message: game.message,
       deckCount: game.deck.length, discard: game.discard.at(-1), turn: game.players[game.turn]?.id,
-      pending: game.pending?.owner === viewer ? game.pending : null,
+      pending: game.pending?.owner === viewer ? game.pending : null, swappedCardIds: game.swapCardIds || [],
       players: game.players.map(player => ({
         id: player.id, name: player.name, cardCount: player.cards.length,
         cards: finished
@@ -84,6 +94,7 @@ function respond(res, status, data) {
 function error(message, status = 400) { return [status, { error: message }]; }
 function request(body) {
   expireRooms();
+  expirePendingTurns();
   const room = cleanRoomName(body.room);
   const session = String(body.session || '');
   const name = String(body.name || '').trim().slice(0, 18);
@@ -94,7 +105,7 @@ function request(body) {
     if (game) return error('This room name is already in use.', 409);
     const seats = Math.max(3, Math.min(5, Number(body.seats) || 3));
     const deck = makeDeck();
-    game = { room, seats, deck, discard: [deck.pop()], players: [{ id: session, name, cards: deal(deck), lastSeen: Date.now() }], turn: 0, pending: null, finalTurns: 0, ready: [], previewUntil: Number.POSITIVE_INFINITY, finished: false, message: `${name} created the room.` };
+    game = { room, seats, deck, discard: [deck.pop()], players: [{ id: session, name, cards: deal(deck), lastSeen: Date.now() }], turn: 0, pending: null, finalTurns: 0, ready: [], previewUntil: Number.POSITIVE_INFINITY, swapCardIds: [], finished: false, message: `${name} created the room.` };
     rooms.set(room, game);
     return [200, view(game, session)];
   }
@@ -133,23 +144,31 @@ function request(body) {
   const action = body.action;
   if (action === 'discard-match') {
     if (game.pending) return error('Finish the current turn before matching the discard card.', 409);
-    const target = playerById(game, String(body.target));
-    const index = Number(body.index);
     const top = game.discard.at(-1);
-    if (!target?.cards[index] || !top) return error('Choose a card to match against the discard pile.');
-    if (target.cards[index].rank !== top.rank) {
+    const selections = Array.isArray(body.selections) ? body.selections : [{ target: body.target, cardId: body.cardId }];
+    if (!selections.length || !top) return error('Choose one or more cards to match against the discard pile.');
+    const chosen = selections.map(selection => {
+      const target = playerById(game, String(selection.target));
+      const index = target?.cards.findIndex(card => card.id === selection.cardId);
+      return { target, index, card: index >= 0 ? target.cards[index] : null };
+    });
+    if (chosen.some(item => !item.target || !item.card)) return error('One of the selected cards is no longer available. Select the cards again.', 409);
+    if (new Set(chosen.map(item => item.card.id)).size !== chosen.length) return error('Choose each card only once.');
+    if (chosen.some(item => item.card.rank !== top.rank)) {
       drawPenalty(game, player, 2);
-      game.message = `${player.name} called a wrong discard match and drew two penalty cards.`;
-    } else if (target.id === session) {
-      game.discard.push(target.cards[index]);
-      target.cards.splice(index, 1);
-      game.message = `${player.name} correctly discarded a matching card.`;
-      finishIfNeeded(game);
+      game.message = `${player.name} called a wrong discard match and drew two penalty cards. No selected cards were discarded.`;
     } else {
-      game.discard.push(target.cards[index]);
-      target.cards.splice(index, 1);
-      drawPenalty(game, target, 2);
-      game.message = `${player.name} correctly discarded ${target.name}'s matching card. ${target.name} drew two penalty cards.`;
+      const affectedOpponents = new Set();
+      for (const item of chosen) {
+        game.discard.push(item.card);
+        item.target.cards.splice(item.target.cards.findIndex(card => card.id === item.card.id), 1);
+        if (item.target.id !== session) affectedOpponents.add(item.target);
+      }
+      for (const opponent of affectedOpponents) drawPenalty(game, opponent, 2);
+      const ownCount = chosen.filter(item => item.target.id === session).length;
+      const opponentNames = [...affectedOpponents].map(opponent => opponent.name);
+      game.message = `${player.name} discarded ${chosen.length} matching card${chosen.length === 1 ? '' : 's'}${ownCount && opponentNames.length ? ' and matched opponent cards' : ''}.${opponentNames.length ? ` ${opponentNames.join(', ')} drew two penalty cards.` : ''}`;
+      finishIfNeeded(game);
     }
     return [200, view(game, session)];
   }
@@ -158,14 +177,14 @@ function request(body) {
   if (action === 'draw' && !game.pending) {
     if (body.source === 'discard') {
       if (!game.discard.length) return error('There is no discard card.');
-      game.pending = { owner: session, card: game.discard.pop(), source: 'discard' };
+      game.pending = { owner: session, card: game.discard.pop(), source: 'discard', expiresAt: Date.now() + 15000 };
     } else {
       replenishDeck(game);
       if (!game.deck.length) { game.finished = true; game.message = 'The deck ran out. Scores are revealed.'; return [200, view(game, session)]; }
-      game.pending = { owner: session, card: game.deck.pop(), source: 'deck' };
+      game.pending = { owner: session, card: game.deck.pop(), source: 'deck', expiresAt: Date.now() + 15000 };
     }
     game.message = `${player.name} drew a card.`;
-  } else if (action === 'discard' && game.pending?.owner === session) {
+  } else if ((action === 'discard' || action === 'next-turn') && game.pending?.owner === session) {
     game.discard.push(game.pending.card); nextTurn(game);
   } else if (action === 'replace' && game.pending?.owner === session) {
     const index = Number(body.index);
@@ -180,7 +199,10 @@ function request(body) {
     const first = playerById(game, String(body.firstPlayer)); const second = playerById(game, String(body.secondPlayer));
     const firstIndex = Number(body.firstIndex); const secondIndex = Number(body.secondIndex);
     if (!first?.cards[firstIndex] || !second?.cards[secondIndex] || [first.id, second.id].filter(id => id === session).length !== 1) return error('Choose one of your cards and one opponent card.');
-    [first.cards[firstIndex], second.cards[secondIndex]] = [second.cards[secondIndex], first.cards[firstIndex]];
+    const firstCard = first.cards[firstIndex]; const secondCard = second.cards[secondIndex];
+    [first.cards[firstIndex], second.cards[secondIndex]] = [secondCard, firstCard];
+    game.swapCardIds = [firstCard.id, secondCard.id];
+    game.message = `${player.name} swapped one card with ${first.id === session ? second.name : first.name}.`;
     game.discard.push(game.pending.card); nextTurn(game);
   } else if (action === 'match' && game.pending?.owner === session) {
     const target = playerById(game, String(body.target));

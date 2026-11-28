@@ -1,5 +1,5 @@
 const SUITS = { S: '♠', H: '♥', D: '♦', C: '♣' };
-const state = { mode: 'create', game: null, session: localStorage.getItem('cabo-session') || crypto.randomUUID(), poller: null, opponentMatchMode: false, replaceMode: false, discardMatchMode: false, drawnCardId: null, swapFirst: null };
+const state = { mode: 'create', game: null, session: localStorage.getItem('cabo-session') || crypto.randomUUID(), poller: null, timer: null, opponentMatchMode: false, replaceMode: false, discardMatchMode: false, discardSelections: [], drawnCardId: null, swapFirst: null };
 localStorage.setItem('cabo-session', state.session);
 const $ = id => document.getElementById(id);
 const api = () => $('backend').value.trim().replace(/\/$/, '');
@@ -16,7 +16,7 @@ function setMode(mode) {
   $('lobbyError').textContent = mode === 'create' ? 'Choose a unique room name, then invite your friends to join it.' : 'Enter the room name and choose the name you want to play with.';
 }
 $('createTab').onclick = () => setMode('create'); $('joinTab').onclick = () => setMode('join');
-$('leave').onclick = () => { clearInterval(state.poller); state.game = null; $('board').hidden = true; $('lobby').hidden = false; };
+$('leave').onclick = () => { clearInterval(state.poller); clearInterval(state.timer); state.game = null; $('board').hidden = true; $('lobby').hidden = false; };
 async function call(body, quiet = false) {
   if (!api()) throw new Error('Enter your deployed backend URL.');
   const response = await fetch(`${api()}/api/room`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -32,7 +32,7 @@ $('enter').onclick = async () => {
     button.disabled = true; button.textContent = state.mode === 'create' ? 'Creating room...' : 'Joining room...';
     const body = state.mode === 'create' ? sendBody({ type: 'create', seats: $('seats').value }) : sendBody({ type: 'join' });
     await call(body); $('lobbyError').textContent = ''; $('roomLabel').textContent = `Room: ${$('room').value}`; $('lobby').hidden = true; $('board').hidden = false;
-    clearInterval(state.poller); state.poller = setInterval(() => call(sendBody({ type: 'state' }), true).catch(() => {}), 2000);
+    clearInterval(state.poller); clearInterval(state.timer); state.poller = setInterval(() => call(sendBody({ type: 'state' }), true).catch(() => {}), 2000); state.timer = setInterval(() => { if (state.game?.pending?.expiresAt) render(); }, 1000);
   } catch (error) { $('lobbyError').textContent = error.message; button.disabled = false; button.textContent = originalText; }
 };
 function move(payload) { call(sendBody({ type: 'move', ...payload })).catch(error => { $('prompt').textContent = error.message; }); }
@@ -53,8 +53,11 @@ function selectable(player) {
 function clickCard(player, index) {
   const pending = state.game.pending;
   if (state.discardMatchMode) {
-    state.discardMatchMode = false;
-    return move({ action: 'discard-match', target: player.id, index });
+    const card = player.cards[index];
+    const selectedIndex = state.discardSelections.findIndex(selection => selection.target === player.id && selection.cardId === card.id);
+    if (selectedIndex >= 0) state.discardSelections.splice(selectedIndex, 1);
+    else state.discardSelections.push({ target: player.id, cardId: card.id });
+    return render();
   }
   if (!pending) return;
   const drawn = pending.card.rank;
@@ -71,9 +74,12 @@ function clickCard(player, index) {
 }
 function cardMarkup(item, player, index) {
   const pick = selectable(player);
-  if (!item.rank) return `<button class="card-back ${pick ? 'selectable' : ''}" data-player="${player.id}" data-index="${index}">◆</button>`;
+  const selected = state.discardMatchMode && state.discardSelections.some(selection => selection.target === player.id && selection.cardId === item.id);
+  const swapped = state.game.swappedCardIds?.includes(item.id);
+  if (!item.rank) { const card = `<button class="card-back ${pick ? 'selectable' : ''} ${selected ? 'selected' : ''}" data-player="${player.id}" data-index="${index}">◆</button>`; return swapped ? `<span class="card-slot swapped">${card}<small>Swapped</small></span>` : card; }
   const red = isRed(item) ? 'red' : '';
-  return `<button class="card ${red} ${item.rank === 'JOKER' ? 'joker' : ''} ${pick ? 'selectable' : ''}" data-player="${player.id}" data-index="${index}">${rank(item)}</button>`;
+  const card = `<button class="card ${red} ${item.rank === 'JOKER' ? 'joker' : ''} ${pick ? 'selectable' : ''} ${selected ? 'selected' : ''}" data-player="${player.id}" data-index="${index}">${rank(item)}</button>`;
+  return swapped ? `<span class="card-slot swapped">${card}<small>Swapped</small></span>` : card;
 }
 function drawnCardMarkup(item, animate) {
   const red = isRed(item) ? 'red' : '';
@@ -83,7 +89,8 @@ function render() {
   const game = state.game; if (!game) return;
   const myTurn = game.turn === state.session; const player = mine();
   $('turnLabel').textContent = game.finished ? 'Round complete' : (myTurn ? 'Your turn' : `${game.players.find(item => item.id === game.turn)?.name || 'Waiting'}'s turn`);
-  $('deckLabel').textContent = `Deck: ${game.deckCount}`; $('message').textContent = game.message;
+  const secondsLeft = game.pending?.expiresAt ? Math.max(0, Math.ceil((game.pending.expiresAt - Date.now()) / 1000)) : null;
+  $('deckLabel').textContent = game.pending ? `Decision: ${secondsLeft}s` : `Deck: ${game.deckCount}`; $('message').textContent = game.message; $('message').classList.toggle('final-message', game.finished);
   $('discardCard').textContent = game.discard ? rank(game.discard) : '-';
   $('discardCard').classList.toggle('red', Boolean(game.discard && isRed(game.discard)));
   $('discardCard').classList.toggle('joker', Boolean(game.discard && game.discard.rank === 'JOKER'));
@@ -119,11 +126,11 @@ function render() {
   }
   else if (!game.started) $('prompt').textContent = `Waiting for ${game.seats - game.players.length} more player(s).`;
   else if (game.finished) $('prompt').textContent = `Scores are shown. ${player.score === Math.min(...game.players.map(item => item.score)) ? 'You have the lowest total.' : 'Start a new room to play again.'}`;
-  else if (state.discardMatchMode) { $('prompt').textContent = 'Tap any remembered card to match it against the discard card. A wrong call gives you two penalty cards.'; addButton('Cancel', () => { state.discardMatchMode = false; render(); }); }
-  else if (!myTurn) { $('prompt').textContent = 'Watch the table, or call a discard match from any remembered card.'; addButton('Match discard', () => { state.discardMatchMode = true; render(); }); }
-  else if (!game.pending) { $('prompt').textContent = 'Draw from the deck, take the discard card, or match the discard from memory.'; addButton('Call Cabo', () => move({ action: 'cabo' })); addButton('Match discard', () => { state.discardMatchMode = true; render(); }); }
+  else if (state.discardMatchMode) { $('prompt').textContent = state.discardSelections.length ? `${state.discardSelections.length} card${state.discardSelections.length === 1 ? '' : 's'} selected. Discard them together only if every card matches the discard pile.` : 'Tap one or more remembered cards to select them. They will be checked together against the discard card.'; if (state.discardSelections.length) addButton(`Discard selected (${state.discardSelections.length})`, () => { const selections = state.discardSelections; state.discardMatchMode = false; state.discardSelections = []; move({ action: 'discard-match', selections }); }); addButton('Cancel', () => { state.discardMatchMode = false; state.discardSelections = []; render(); }); }
+  else if (!myTurn) { $('prompt').textContent = 'Watch the table, or select matching discard cards from memory.'; addButton('Match discard', () => { state.discardMatchMode = true; state.discardSelections = []; render(); }); }
+  else if (!game.pending) { $('prompt').textContent = 'Draw from the deck, take the discard card, or select matching discard cards from memory.'; addButton('Call Cabo', () => move({ action: 'cabo' })); addButton('Match discard', () => { state.discardMatchMode = true; state.discardSelections = []; render(); }); }
   else {
-    const drawn = pendingType(); $('prompt').textContent = 'Choose what to do with your drawn card.'; addButton('Discard', () => move({ action: 'discard' }));
+    const drawn = pendingType(); $('prompt').textContent = `Choose what to do with your drawn card. ${secondsLeft}s remain.`; addButton('Discard', () => move({ action: 'discard' })); addButton('Next turn', () => move({ action: 'next-turn' }));
     if (state.opponentMatchMode) {
       $('prompt').textContent = 'Tap one opponent card you believe matches the drawn card. A correct call gives that opponent two cards; a wrong call gives you two cards.';
       addButton('Cancel', () => { state.opponentMatchMode = false; render(); });
