@@ -9,6 +9,21 @@ const inlineCard = item => `<span class="inline-card ${isRed(item) ? 'red' : ''}
 const mine = () => state.game?.players.find(player => player.id === state.session);
 const sendBody = extra => ({ room: $('room').value.trim(), name: $('name').value.trim(), session: state.session, ...extra });
 
+function visibleCardPositions() {
+  return new Map([...document.querySelectorAll('[data-card-id]')].map(node => [node.dataset.cardId, { node, rect: node.getBoundingClientRect() }]));
+}
+function playSwapAnimation(moves, positions) {
+  for (const move of moves) {
+    const source = positions.get(move.cardId); const destination = document.querySelector(`[data-card-id="${move.cardId}"]`);
+    if (!source || !destination) continue;
+    const target = destination.getBoundingClientRect(); const ghost = source.node.cloneNode(true);
+    ghost.classList.add('swap-motion'); ghost.style.left = `${source.rect.left}px`; ghost.style.top = `${source.rect.top}px`; ghost.style.width = `${source.rect.width}px`; ghost.style.height = `${source.rect.height}px`;
+    document.body.append(ghost);
+    requestAnimationFrame(() => { ghost.style.transform = `translate(${target.left - source.rect.left}px, ${target.top - source.rect.top}px) rotate(360deg)`; ghost.style.opacity = '0'; });
+    setTimeout(() => ghost.remove(), 760);
+  }
+}
+
 $('backend').value = 'https://cabo-2k7w.onrender.com';
 function setMode(mode) {
   state.mode = mode; $('createTab').classList.toggle('active', mode === 'create'); $('joinTab').classList.toggle('active', mode === 'join');
@@ -22,7 +37,9 @@ async function call(body, quiet = false) {
   const response = await fetch(`${api()}/api/room`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'The server could not complete that request.');
+  const positions = visibleCardPositions(); const previousSwapId = state.game?.lastSwap?.id;
   state.game = data.game; render();
+  if (data.game.lastSwap && data.game.lastSwap.id !== previousSwapId) requestAnimationFrame(() => playSwapAnimation(data.game.lastSwap.moves, positions));
   if (data.reveal) window.alert(`Private look: ${rank(data.reveal)}. Memorize it before continuing.`);
   return data;
 }
@@ -32,7 +49,7 @@ $('enter').onclick = async () => {
     button.disabled = true; button.textContent = state.mode === 'create' ? 'Creating room...' : 'Joining room...';
     const body = state.mode === 'create' ? sendBody({ type: 'create', seats: $('seats').value }) : sendBody({ type: 'join' });
     await call(body); $('lobbyError').textContent = ''; $('roomLabel').textContent = `Room: ${$('room').value}`; $('lobby').hidden = true; $('board').hidden = false;
-    clearInterval(state.poller); clearInterval(state.timer); state.poller = setInterval(() => call(sendBody({ type: 'state' }), true).catch(() => {}), 2000); state.timer = setInterval(() => { if (state.game?.pending?.expiresAt) render(); }, 1000);
+    clearInterval(state.poller); clearInterval(state.timer); state.poller = setInterval(() => call(sendBody({ type: 'state' }), true).catch(() => {}), 2000); state.timer = setInterval(() => { if (state.game?.pending?.expiresAt || state.game?.lastSwap?.expiresAt) render(); }, 1000);
   } catch (error) { $('lobbyError').textContent = error.message; button.disabled = false; button.textContent = originalText; }
 };
 function move(payload) { call(sendBody({ type: 'move', ...payload })).catch(error => { $('prompt').textContent = error.message; }); }
@@ -75,10 +92,10 @@ function clickCard(player, index) {
 function cardMarkup(item, player, index) {
   const pick = selectable(player);
   const selected = state.discardMatchMode && state.discardSelections.some(selection => selection.target === player.id && selection.cardId === item.id);
-  const swapped = state.game.swappedCardIds?.includes(item.id);
-  if (!item.rank) { const card = `<button class="card-back ${pick ? 'selectable' : ''} ${selected ? 'selected' : ''}" data-player="${player.id}" data-index="${index}">◆</button>`; return swapped ? `<span class="card-slot swapped">${card}<small>Swapped</small></span>` : card; }
+  const swapped = state.game.swappedCardIds?.includes(item.id) && Date.now() < (state.game.lastSwap?.expiresAt || 0);
+  if (!item.rank) { const card = `<button class="card-back ${pick ? 'selectable' : ''} ${selected ? 'selected' : ''}" data-card-id="${item.id}" data-player="${player.id}" data-index="${index}">◆</button>`; return swapped ? `<span class="card-slot swapped">${card}<small>Swapped</small></span>` : card; }
   const red = isRed(item) ? 'red' : '';
-  const card = `<button class="card ${red} ${item.rank === 'JOKER' ? 'joker' : ''} ${pick ? 'selectable' : ''} ${selected ? 'selected' : ''}" data-player="${player.id}" data-index="${index}">${rank(item)}</button>`;
+  const card = `<button class="card ${red} ${item.rank === 'JOKER' ? 'joker' : ''} ${pick ? 'selectable' : ''} ${selected ? 'selected' : ''}" data-card-id="${item.id}" data-player="${player.id}" data-index="${index}">${rank(item)}</button>`;
   return swapped ? `<span class="card-slot swapped">${card}<small>Swapped</small></span>` : card;
 }
 function drawnCardMarkup(item, animate) {
@@ -90,7 +107,7 @@ function render() {
   const myTurn = game.turn === state.session; const player = mine();
   $('turnLabel').textContent = game.finished ? 'Round complete' : (myTurn ? 'Your turn' : `${game.players.find(item => item.id === game.turn)?.name || 'Waiting'}'s turn`);
   const secondsLeft = game.pending?.expiresAt ? Math.max(0, Math.ceil((game.pending.expiresAt - Date.now()) / 1000)) : null;
-  $('deckLabel').textContent = game.pending ? `Decision: ${secondsLeft}s` : `Deck: ${game.deckCount}`; $('message').textContent = game.message; $('message').classList.toggle('final-message', game.finished);
+  $('deckLabel').textContent = `Deck: ${game.deckCount}`; $('pileTimer').hidden = !game.pending; $('pileTimer').textContent = game.pending ? `${secondsLeft}s` : ''; $('message').textContent = game.message; $('message').classList.toggle('final-message', game.finished);
   $('discardCard').textContent = game.discard ? rank(game.discard) : '-';
   $('discardCard').classList.toggle('red', Boolean(game.discard && isRed(game.discard)));
   $('discardCard').classList.toggle('joker', Boolean(game.discard && game.discard.rank === 'JOKER'));

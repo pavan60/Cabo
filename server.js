@@ -44,6 +44,15 @@ function expirePendingTurns() {
     nextTurn(game);
   }
 }
+function expireSwapMarkers() {
+  const now = Date.now();
+  for (const game of rooms.values()) {
+    if (game.lastSwap?.expiresAt <= now) {
+      game.lastSwap = null;
+      game.swapCardIds = [];
+    }
+  }
+}
 function view(game, viewer, reveal) {
   const fullTable = game.players.length === game.seats;
   const everyoneReady = fullTable && game.ready.length === game.seats;
@@ -54,7 +63,7 @@ function view(game, viewer, reveal) {
     game: {
       room: game.room, seats: game.seats, started, preview, ready: game.ready.includes(viewer), readyCount: game.ready.length, finished, message: game.message,
       deckCount: game.deck.length, discard: game.discard.at(-1), turn: game.players[game.turn]?.id,
-      pending: game.pending?.owner === viewer ? game.pending : null, swappedCardIds: game.swapCardIds || [],
+      pending: game.pending?.owner === viewer ? game.pending : null, swappedCardIds: game.swapCardIds || [], lastSwap: game.lastSwap || null,
       players: game.players.map(player => ({
         id: player.id, name: player.name, cardCount: player.cards.length,
         cards: finished
@@ -95,6 +104,7 @@ function error(message, status = 400) { return [status, { error: message }]; }
 function request(body) {
   expireRooms();
   expirePendingTurns();
+  expireSwapMarkers();
   const room = cleanRoomName(body.room);
   const session = String(body.session || '');
   const name = String(body.name || '').trim().slice(0, 18);
@@ -105,7 +115,7 @@ function request(body) {
     if (game) return error('This room name is already in use.', 409);
     const seats = Math.max(3, Math.min(5, Number(body.seats) || 3));
     const deck = makeDeck();
-    game = { room, seats, deck, discard: [deck.pop()], players: [{ id: session, name, cards: deal(deck), lastSeen: Date.now() }], turn: 0, pending: null, finalTurns: 0, ready: [], previewUntil: Number.POSITIVE_INFINITY, swapCardIds: [], finished: false, message: `${name} created the room.` };
+    game = { room, seats, deck, discard: [deck.pop()], players: [{ id: session, name, cards: deal(deck), lastSeen: Date.now() }], turn: 0, pending: null, finalTurns: 0, ready: [], previewUntil: Number.POSITIVE_INFINITY, swapCardIds: [], lastSwap: null, finished: false, message: `${name} created the room.` };
     rooms.set(room, game);
     return [200, view(game, session)];
   }
@@ -202,6 +212,10 @@ function request(body) {
     const firstCard = first.cards[firstIndex]; const secondCard = second.cards[secondIndex];
     [first.cards[firstIndex], second.cards[secondIndex]] = [secondCard, firstCard];
     game.swapCardIds = [firstCard.id, secondCard.id];
+    game.lastSwap = { id: randomUUID(), expiresAt: Date.now() + 10000, moves: [
+      { cardId: firstCard.id, from: { player: first.id, index: firstIndex }, to: { player: second.id, index: secondIndex } },
+      { cardId: secondCard.id, from: { player: second.id, index: secondIndex }, to: { player: first.id, index: firstIndex } }
+    ] };
     game.message = `${player.name} swapped one card with ${first.id === session ? second.name : first.name}.`;
     game.discard.push(game.pending.card); nextTurn(game);
   } else if (action === 'match' && game.pending?.owner === session) {
