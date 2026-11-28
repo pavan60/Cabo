@@ -5,10 +5,14 @@ const rooms = new Map();
 const SUITS = ['S', 'H', 'D', 'C'];
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 const card = (rank, suit) => ({ id: randomUUID(), rank, suit });
-const makeDeck = () => SUITS.flatMap(suit => RANKS.map(rank => card(rank, suit))).sort(() => Math.random() - 0.5);
+const makeDeck = () => [
+  ...SUITS.flatMap(suit => RANKS.map(rank => card(rank, suit))),
+  card('JOKER', 'RED'),
+  card('JOKER', 'BLACK')
+].sort(() => Math.random() - 0.5);
 const deal = deck => [deck.pop(), deck.pop(), deck.pop(), deck.pop()];
 const cleanRoomName = value => String(value || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 28);
-const score = item => item.rank === 'A' ? 1 : item.rank === 'K' ? (item.suit === 'D' ? 0 : 13) : item.rank === 'J' ? 11 : item.rank === 'Q' ? 12 : Number(item.rank);
+const score = item => item.rank === 'JOKER' ? -1 : item.rank === 'A' ? 1 : item.rank === 'K' ? (item.suit === 'D' ? 0 : 13) : item.rank === 'J' ? 11 : item.rank === 'Q' ? 12 : Number(item.rank);
 const playerById = (game, id) => game.players.find(player => player.id === id);
 
 function replenishDeck(game) {
@@ -16,6 +20,13 @@ function replenishDeck(game) {
   const top = game.discard.pop();
   game.deck = game.discard.sort(() => Math.random() - 0.5);
   game.discard = [top];
+}
+function drawPenalty(game, player, count) {
+  for (let index = 0; index < count; index += 1) {
+    replenishDeck(game);
+    const penalty = game.deck.pop();
+    if (penalty) player.cards.push(penalty);
+  }
 }
 function expireRooms() {
   const now = Date.now();
@@ -105,11 +116,32 @@ function request(body) {
   if (!player) return error('Join the room before playing.', 403);
   player.lastSeen = Date.now();
   if (body.type === 'state') return [200, view(game, session)];
-  if (!game.players.length || !game.players[game.turn] || game.players[game.turn].id !== session) return error('It is not your turn.', 409);
   if (game.finished) return error('This round is already complete.', 409);
   if (game.players.length !== game.seats) return error('Waiting for all players to join.', 409);
+  if (Date.now() < game.previewUntil) return error('Wait for the opening memory period to finish.', 409);
 
   const action = body.action;
+  if (action === 'discard-match') {
+    if (game.pending) return error('Finish the current turn before matching the discard card.', 409);
+    const target = playerById(game, String(body.target));
+    const index = Number(body.index);
+    const top = game.discard.at(-1);
+    if (!target?.cards[index] || !top) return error('Choose a card to match against the discard pile.');
+    if (target.cards[index].rank !== top.rank) {
+      drawPenalty(game, player, 2);
+      game.message = `${player.name} called a wrong discard match and drew two penalty cards.`;
+    } else if (target.id === session) {
+      game.discard.push(target.cards[index]);
+      target.cards.splice(index, 1);
+      game.message = `${player.name} correctly discarded a matching card.`;
+      finishIfNeeded(game);
+    } else {
+      drawPenalty(game, target, 2);
+      game.message = `${player.name} correctly identified ${target.name}'s matching card. ${target.name} drew two penalty cards.`;
+    }
+    return [200, view(game, session)];
+  }
+  if (!game.players.length || !game.players[game.turn] || game.players[game.turn].id !== session) return error('It is not your turn.', 409);
   let reveal;
   if (action === 'draw' && !game.pending) {
     if (body.source === 'discard') {

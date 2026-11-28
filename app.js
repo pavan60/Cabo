@@ -1,14 +1,15 @@
 const SUITS = { S: '♠', H: '♥', D: '♦', C: '♣' };
-const state = { mode: 'create', game: null, session: localStorage.getItem('cabo-session') || crypto.randomUUID(), poller: null, matchMode: false, matchPhase: 'targets', matchTargets: [], matchReplacements: [], replaceMode: false, swapFirst: null };
+const state = { mode: 'create', game: null, session: localStorage.getItem('cabo-session') || crypto.randomUUID(), poller: null, matchMode: false, matchPhase: 'targets', matchTargets: [], matchReplacements: [], replaceMode: false, discardMatchMode: false, swapFirst: null };
 localStorage.setItem('cabo-session', state.session);
 const $ = id => document.getElementById(id);
 const api = () => $('backend').value.trim().replace(/\/$/, '');
-const rank = item => `${item.rank}${SUITS[item.suit]}`;
-const inlineCard = item => `<span class="inline-card ${['H', 'D'].includes(item.suit) ? 'red' : ''}">${rank(item)}</span>`;
+const rank = item => item.rank === 'JOKER' ? 'JOKER' : `${item.rank}${SUITS[item.suit]}`;
+const isRed = item => ['H', 'D', 'RED'].includes(item.suit);
+const inlineCard = item => `<span class="inline-card ${isRed(item) ? 'red' : ''} ${item.rank === 'JOKER' ? 'joker' : ''}">${rank(item)}</span>`;
 const mine = () => state.game?.players.find(player => player.id === state.session);
 const sendBody = extra => ({ room: $('room').value.trim(), name: $('name').value.trim(), session: state.session, ...extra });
 
-$('backend').value = localStorage.getItem('cabo-backend') || '';
+$('backend').value = 'https://cabo-2k7w.onrender.com';
 function setMode(mode) {
   state.mode = mode; $('createTab').classList.toggle('active', mode === 'create'); $('joinTab').classList.toggle('active', mode === 'join');
   $('hostFields').hidden = mode !== 'create'; $('enter').textContent = mode === 'create' ? 'Create room' : 'Join room';
@@ -18,7 +19,6 @@ $('createTab').onclick = () => setMode('create'); $('joinTab').onclick = () => s
 $('leave').onclick = () => { clearInterval(state.poller); state.game = null; $('board').hidden = true; $('lobby').hidden = false; };
 async function call(body, quiet = false) {
   if (!api()) throw new Error('Enter your deployed backend URL.');
-  localStorage.setItem('cabo-backend', api());
   const response = await fetch(`${api()}/api/room`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'The server could not complete that request.');
@@ -39,7 +39,9 @@ function move(payload) { call(sendBody({ type: 'move', ...payload })).catch(erro
 function addButton(text, handler) { const button = document.createElement('button'); button.textContent = text; button.onclick = handler; $('actions').append(button); }
 function pendingType() { return state.game?.pending?.card?.rank; }
 function selectable(player) {
-  const pending = state.game?.pending; if (!pending || state.game.turn !== state.session) return false;
+  const game = state.game; const pending = game?.pending;
+  if (state.discardMatchMode && game?.started && !pending && !game.finished) return true;
+  if (!pending || game.turn !== state.session) return false;
   const drawn = pending.card.rank;
   if (state.matchMode) return state.matchPhase === 'targets' || player.id === state.session;
   if (state.replaceMode) return player.id === state.session;
@@ -49,7 +51,12 @@ function selectable(player) {
   return player.id === state.session;
 }
 function clickCard(player, index) {
-  const pending = state.game.pending; if (!pending) return;
+  const pending = state.game.pending;
+  if (state.discardMatchMode) {
+    state.discardMatchMode = false;
+    return move({ action: 'discard-match', target: player.id, index });
+  }
+  if (!pending) return;
   const drawn = pending.card.rank;
   if (state.replaceMode) { state.replaceMode = false; return move({ action: 'replace', index }); }
   if (state.matchMode) {
@@ -72,9 +79,9 @@ function clickCard(player, index) {
 }
 function cardMarkup(item, player, index) {
   const pick = selectable(player); const selected = state.matchPhase === 'targets' ? state.matchTargets.some(target => target.player === player.id && target.index === index) : state.matchReplacements.includes(index) && player.id === state.session;
-  if (!item.rank) return `<button class="card-back ${pick ? 'selectable' : ''} ${selected ? 'selected' : ''}" data-player="${player.id}" data-index="${index}">C</button>`;
-  const red = ['H', 'D'].includes(item.suit) ? 'red' : '';
-  return `<button class="card ${red} ${pick ? 'selectable' : ''} ${selected ? 'selected' : ''}" data-player="${player.id}" data-index="${index}">${rank(item)}</button>`;
+  if (!item.rank) return `<button class="card-back ${pick ? 'selectable' : ''} ${selected ? 'selected' : ''}" data-player="${player.id}" data-index="${index}">◆</button>`;
+  const red = isRed(item) ? 'red' : '';
+  return `<button class="card ${red} ${item.rank === 'JOKER' ? 'joker' : ''} ${pick ? 'selectable' : ''} ${selected ? 'selected' : ''}" data-player="${player.id}" data-index="${index}">${rank(item)}</button>`;
 }
 function render() {
   const game = state.game; if (!game) return;
@@ -82,7 +89,8 @@ function render() {
   $('turnLabel').textContent = game.finished ? 'Round complete' : (myTurn ? 'Your turn' : `${game.players.find(item => item.id === game.turn)?.name || 'Waiting'}'s turn`);
   $('deckLabel').textContent = `Deck: ${game.deckCount}`; $('message').textContent = game.message;
   $('discardCard').textContent = game.discard ? rank(game.discard) : '-';
-  $('discardCard').classList.toggle('red', Boolean(game.discard && ['H', 'D'].includes(game.discard.suit)));
+  $('discardCard').classList.toggle('red', Boolean(game.discard && isRed(game.discard)));
+  $('discardCard').classList.toggle('joker', Boolean(game.discard && game.discard.rank === 'JOKER'));
   $('players').innerHTML = game.players.map(item => `<article class="player"><h3>${item.name}${item.id === state.session ? ' (you)' : ''}${item.score !== null ? ` — ${item.score}` : ` (${item.cardCount})`}</h3><div class="hand">${item.cards.map((card, index) => cardMarkup(card, item, index)).join('')}</div></article>`).join('');
   document.querySelectorAll('[data-player]').forEach(node => node.onclick = () => clickCard(game.players.find(item => item.id === node.dataset.player), Number(node.dataset.index)));
   const canDraw = myTurn && game.started && !game.pending && !game.finished;
@@ -92,8 +100,9 @@ function render() {
   if (game.preview) $('prompt').textContent = 'Memorize your two lower cards. They will turn face-down when the round begins.';
   else if (!game.started) $('prompt').textContent = `Waiting for ${game.seats - game.players.length} more player(s).`;
   else if (game.finished) $('prompt').textContent = `Scores are shown. ${player.score === Math.min(...game.players.map(item => item.score)) ? 'You have the lowest total.' : 'Start a new room to play again.'}`;
-  else if (!myTurn) $('prompt').textContent = 'Watch the table. Your hidden cards remain private.';
-  else if (!game.pending) { $('prompt').textContent = 'Draw from the deck or take the discard card.'; addButton('Call Cabo', () => move({ action: 'cabo' })); }
+  else if (state.discardMatchMode) { $('prompt').textContent = 'Tap any remembered card to match it against the discard card. A wrong call gives you two penalty cards.'; addButton('Cancel', () => { state.discardMatchMode = false; render(); }); }
+  else if (!myTurn) { $('prompt').textContent = 'Watch the table, or call a discard match from any remembered card.'; addButton('Match discard', () => { state.discardMatchMode = true; render(); }); }
+  else if (!game.pending) { $('prompt').textContent = 'Draw from the deck, take the discard card, or match the discard from memory.'; addButton('Call Cabo', () => move({ action: 'cabo' })); addButton('Match discard', () => { state.discardMatchMode = true; render(); }); }
   else {
     const drawn = pendingType(); $('prompt').innerHTML = `You drew ${inlineCard(game.pending.card)}.`; addButton('Discard', () => move({ action: 'discard' }));
     if (state.matchMode) {

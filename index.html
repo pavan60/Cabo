@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="A multiplayer implementation of the Cabo memory card game."><title>Cabo Rooms</title><link rel="stylesheet" href="styles.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="A multiplayer implementation of the Cabo memory card game."><title>Cabo Rooms</title><link rel="stylesheet" href="styles.css"><style>input[readonly]{background:#eef1ed;color:#536069}.primary:disabled{cursor:wait;opacity:.6}.card,.card-back,.pile,.action button{touch-action:manipulation}.card.joker{font-size:.72rem;letter-spacing:.08em}.inline-card.joker{font-size:.67rem;letter-spacing:.04em}.card.selected,.card-back.selected{transform:translateY(-7px);box-shadow:0 9px 14px #0005}.action button{min-height:42px}.card-back{font-size:1.2rem}</style></head>
 <body><main class="shell">
   <header><div><p class="eyebrow">Multiplayer memory card game</p><h1>Cabo</h1></div><button class="quiet" id="leave">Leave room</button></header>
   <section class="lobby" id="lobby"><h2>Gather the table</h2>
-    <label>Backend URL <input id="backend" inputmode="url" placeholder="https://your-service.onrender.com"></label>
+    <label>Backend URL <input id="backend" inputmode="url" value="https://cabo-2k7w.onrender.com" readonly></label>
     <label>Your name <input id="name" maxlength="18" placeholder="Your name"></label>
     <label>Room name <input id="room" maxlength="28" placeholder="friday-cabo"></label>
     <div class="tabs"><button class="active" id="createTab">Create</button><button id="joinTab">Join</button></div>

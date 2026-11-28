@@ -4,12 +4,12 @@ This is a clean implementation of the rules described in [Trey Hunner's Cabo art
 
 ## Included rules
 
-- 3 to 5 players, unique room names, and host-reserved player names
+- 3 to 5 players, unique room names, and player-selected unique names
 - Four hidden cards per player and a private first look at the lower two cards
 - Draw from deck or discard, replace, discard, and matching
 - Matching your own cards and matching opponents' cards with a chosen replacement card
 - 7/8 private self-peek, 9/10 private opponent-peek, and J/Q table-card swap
-- Cabo final-turn sequence, score reveal, deck recycling, and inactivity room expiry
+- Two Jokers worth -1 point each, discard-top matching, two-card penalties, Cabo final turns, score reveal, deck recycling, and inactivity room expiry
 
 ## Run locally
 
