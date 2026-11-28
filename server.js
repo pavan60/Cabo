@@ -146,8 +146,10 @@ function request(body) {
       game.message = `${player.name} correctly discarded a matching card.`;
       finishIfNeeded(game);
     } else {
+      game.discard.push(target.cards[index]);
+      target.cards.splice(index, 1);
       drawPenalty(game, target, 2);
-      game.message = `${player.name} correctly identified ${target.name}'s matching card. ${target.name} drew two penalty cards.`;
+      game.message = `${player.name} correctly discarded ${target.name}'s matching card. ${target.name} drew two penalty cards.`;
     }
     return [200, view(game, session)];
   }
