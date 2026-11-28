@@ -98,7 +98,13 @@ function render() {
     tray.hidden = true;
     state.drawnCardId = null;
   }
-  $('players').innerHTML = game.players.map(item => `<article class="player"><h3>${item.name}${item.id === state.session ? ' (you)' : ''}${item.score !== null ? ` — ${item.score}` : ` (${item.cardCount})`}${game.turn === item.id && !game.finished ? '<span class="turn-badge">Turn</span>' : ''}</h3><div class="hand">${item.cards.map((card, index) => cardMarkup(card, item, index)).join('')}</div></article>`).join('');
+  $('players').innerHTML = game.players.map(item => `<article class="player"><h3>${item.name}${item.id === state.session ? ' (you)' : ''}${item.score === null ? ` (${item.cardCount})` : ''}${game.turn === item.id && !game.finished ? '<span class="turn-badge">Turn</span>' : ''}</h3><div class="hand">${item.cards.map((card, index) => cardMarkup(card, item, index)).join('')}</div></article>`).join('');
+  const scoreboard = $('scoreboard');
+  if (game.finished) {
+    const lowScore = Math.min(...game.players.map(item => item.score));
+    scoreboard.hidden = false;
+    scoreboard.innerHTML = `<h2>Scores</h2><ol>${game.players.slice().sort((a, b) => a.score - b.score).map(item => `<li class="${item.score === lowScore ? 'winner' : ''}">${item.name}: <strong>${item.score}</strong></li>`).join('')}</ol>`;
+  } else { scoreboard.hidden = true; scoreboard.replaceChildren(); }
   document.querySelectorAll('[data-player]').forEach(node => node.onclick = () => clickCard(game.players.find(item => item.id === node.dataset.player), Number(node.dataset.index)));
   const canDraw = myTurn && game.started && !game.pending && !game.finished;
   $('deckPile').disabled = !canDraw; $('discardPile').disabled = !canDraw || !game.discard;
