@@ -36,12 +36,13 @@ function expireRooms() {
 }
 function view(game, viewer, reveal) {
   const fullTable = game.players.length === game.seats;
-  const preview = fullTable ? Date.now() < game.previewUntil : true;
-  const started = fullTable && !preview;
+  const everyoneReady = fullTable && game.ready.length === game.seats;
+  const preview = !everyoneReady || Date.now() < game.previewUntil;
+  const started = everyoneReady && !preview;
   const finished = game.finished;
   return {
     game: {
-      room: game.room, seats: game.seats, started, preview, finished, message: game.message,
+      room: game.room, seats: game.seats, started, preview, ready: game.ready.includes(viewer), readyCount: game.ready.length, finished, message: game.message,
       deckCount: game.deck.length, discard: game.discard.at(-1), turn: game.players[game.turn]?.id,
       pending: game.pending?.owner === viewer ? game.pending : null,
       players: game.players.map(player => ({
@@ -93,7 +94,7 @@ function request(body) {
     if (game) return error('This room name is already in use.', 409);
     const seats = Math.max(3, Math.min(5, Number(body.seats) || 3));
     const deck = makeDeck();
-    game = { room, seats, deck, discard: [deck.pop()], players: [{ id: session, name, cards: deal(deck), lastSeen: Date.now() }], turn: 0, pending: null, finalTurns: 0, previewUntil: Number.POSITIVE_INFINITY, finished: false, message: `${name} created the room.` };
+    game = { room, seats, deck, discard: [deck.pop()], players: [{ id: session, name, cards: deal(deck), lastSeen: Date.now() }], turn: 0, pending: null, finalTurns: 0, ready: [], previewUntil: Number.POSITIVE_INFINITY, finished: false, message: `${name} created the room.` };
     rooms.set(room, game);
     return [200, view(game, session)];
   }
@@ -106,8 +107,7 @@ function request(body) {
       player = { id: session, name, cards: deal(game.deck), lastSeen: Date.now() };
       game.players.push(player); game.message = `${name} joined the room.`;
       if (game.players.length === game.seats) {
-        game.previewUntil = Date.now() + 7000;
-        game.message = 'Memorize your two lower cards. They will turn face-down in a few seconds.';
+        game.message = 'Memorize your two lower cards. Each player must press Start game when ready.';
       }
     }
     player.lastSeen = Date.now();
@@ -118,6 +118,16 @@ function request(body) {
   if (body.type === 'state') return [200, view(game, session)];
   if (game.finished) return error('This round is already complete.', 409);
   if (game.players.length !== game.seats) return error('Waiting for all players to join.', 409);
+  if (body.action === 'start-game') {
+    if (!game.ready.includes(session)) game.ready.push(session);
+    if (game.ready.length === game.seats) {
+      game.previewUntil = Date.now() + 7000;
+      game.message = 'Everyone is ready. Memorize your two lower cards for the final 7 seconds.';
+    } else {
+      game.message = `${player.name} is ready. Waiting for ${game.seats - game.ready.length} player(s) to start.`;
+    }
+    return [200, view(game, session)];
+  }
   if (Date.now() < game.previewUntil) return error('Wait for the opening memory period to finish.', 409);
 
   const action = body.action;

@@ -91,13 +91,19 @@ function render() {
   $('discardCard').textContent = game.discard ? rank(game.discard) : '-';
   $('discardCard').classList.toggle('red', Boolean(game.discard && isRed(game.discard)));
   $('discardCard').classList.toggle('joker', Boolean(game.discard && game.discard.rank === 'JOKER'));
-  $('players').innerHTML = game.players.map(item => `<article class="player"><h3>${item.name}${item.id === state.session ? ' (you)' : ''}${item.score !== null ? ` — ${item.score}` : ` (${item.cardCount})`}</h3><div class="hand">${item.cards.map((card, index) => cardMarkup(card, item, index)).join('')}</div></article>`).join('');
+  $('players').innerHTML = game.players.map(item => `<article class="player"><h3>${item.name}${item.id === state.session ? ' (you)' : ''}${item.score !== null ? ` — ${item.score}` : ` (${item.cardCount})`}${game.turn === item.id && !game.finished ? '<span class="turn-badge">Turn</span>' : ''}</h3><div class="hand">${item.cards.map((card, index) => cardMarkup(card, item, index)).join('')}</div></article>`).join('');
   document.querySelectorAll('[data-player]').forEach(node => node.onclick = () => clickCard(game.players.find(item => item.id === node.dataset.player), Number(node.dataset.index)));
   const canDraw = myTurn && game.started && !game.pending && !game.finished;
   $('deckPile').disabled = !canDraw; $('discardPile').disabled = !canDraw || !game.discard;
+  $('deckPile').classList.toggle('draw-ready', canDraw);
   $('deckPile').onclick = () => move({ action: 'draw', source: 'deck' }); $('discardPile').onclick = () => move({ action: 'draw', source: 'discard' });
   $('actions').innerHTML = '';
-  if (game.preview) $('prompt').textContent = 'Memorize your two lower cards. They will turn face-down when the round begins.';
+  if (game.preview) {
+    if (!game.started && game.players.length === game.seats) {
+      $('prompt').textContent = game.ready ? (game.readyCount === game.seats ? 'Everyone is ready. Memorize your lower cards during the final 7 seconds.' : `Waiting for ${game.seats - game.readyCount} other player(s) to start.`) : 'Memorize your two lower cards, then press Start game when you are ready.';
+      if (!game.ready) addButton('Start game', () => move({ action: 'start-game' }));
+    } else $('prompt').textContent = `Waiting for ${game.seats - game.players.length} more player(s) before the starting check.`;
+  }
   else if (!game.started) $('prompt').textContent = `Waiting for ${game.seats - game.players.length} more player(s).`;
   else if (game.finished) $('prompt').textContent = `Scores are shown. ${player.score === Math.min(...game.players.map(item => item.score)) ? 'You have the lowest total.' : 'Start a new room to play again.'}`;
   else if (state.discardMatchMode) { $('prompt').textContent = 'Tap any remembered card to match it against the discard card. A wrong call gives you two penalty cards.'; addButton('Cancel', () => { state.discardMatchMode = false; render(); }); }
