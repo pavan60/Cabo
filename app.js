@@ -6,6 +6,7 @@ const api = () => $('backend').value.trim().replace(/\/$/, '');
 const rank = item => item.rank === 'JOKER' ? 'JOKER' : `${item.rank}${SUITS[item.suit]}`;
 const isRed = item => ['H', 'D', 'RED'].includes(item.suit);
 const inlineCard = item => `<span class="inline-card ${isRed(item) ? 'red' : ''} ${item.rank === 'JOKER' ? 'joker' : ''}">${rank(item)}</span>`;
+const escapeHtml = value => String(value).replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[char]);
 const mine = () => state.game?.players.find(player => player.id === state.session);
 const sendBody = extra => ({ room: $('room').value.trim(), name: $('name').value.trim(), session: state.session, ...extra });
 
@@ -32,6 +33,7 @@ function setMode(mode) {
 }
 $('createTab').onclick = () => setMode('create'); $('joinTab').onclick = () => setMode('join');
 $('leave').onclick = () => { clearInterval(state.poller); clearInterval(state.timer); state.game = null; $('board').hidden = true; $('lobby').hidden = false; };
+$('chatForm').onsubmit = async event => { event.preventDefault(); const input = $('chatInput'); const message = input.value.trim(); if (!message) return; try { await call(sendBody({ type: 'chat', message })); input.value = ''; } catch (error) { $('chatNotice').textContent = error.message; } };
 async function call(body, quiet = false) {
   if (!api()) throw new Error('Enter your deployed backend URL.');
   const response = await fetch(`${api()}/api/room`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -123,6 +125,12 @@ function render() {
     state.drawnCardId = null;
   }
   $('players').innerHTML = game.players.map(item => `<article class="player"><h3>${item.name}${item.id === state.session ? ' (you)' : ''}${item.score === null ? ` (${item.cardCount})` : ''}${game.turn === item.id && !game.finished ? '<span class="turn-badge">Turn</span>' : ''}</h3><div class="hand">${item.cards.map((card, index) => cardMarkup(card, item, index)).join('')}</div></article>`).join('');
+  const chat = $('gameChat'); const chatMessages = game.chat || []; chat.hidden = !game.started || game.finished;
+  if (!chat.hidden) {
+    const latestId = chatMessages.at(-1)?.id || '';
+    if (state.latestChatId !== latestId) { $('chatMessages').innerHTML = chatMessages.map(entry => `<p><strong>${escapeHtml(entry.name)}</strong> ${escapeHtml(entry.text)}</p>`).join(''); $('chatMessages').scrollTop = $('chatMessages').scrollHeight; state.latestChatId = latestId; }
+    $('chatNotice').textContent = '';
+  } else { $('chatMessages').replaceChildren(); $('chatInput').value = ''; state.latestChatId = ''; }
   const scoreboard = $('scoreboard');
   if (game.finished) {
     const lowScore = Math.min(...game.players.map(item => item.score));

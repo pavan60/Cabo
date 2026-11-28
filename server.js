@@ -63,7 +63,7 @@ function view(game, viewer, reveal) {
     game: {
       room: game.room, seats: game.seats, started, preview, ready: game.ready.includes(viewer), readyCount: game.ready.length, finished, message: game.message,
       deckCount: game.deck.length, discard: game.discard.at(-1), turn: game.players[game.turn]?.id,
-      pending: game.pending?.owner === viewer ? game.pending : null, swappedCardIds: game.swapCardIds || [], lastSwap: game.lastSwap || null,
+      pending: game.pending?.owner === viewer ? game.pending : null, swappedCardIds: game.swapCardIds || [], lastSwap: game.lastSwap || null, chat: finished ? [] : game.chat,
       players: game.players.map(player => ({
         id: player.id, name: player.name, cardCount: player.cards.length,
         cards: finished
@@ -75,10 +75,14 @@ function view(game, viewer, reveal) {
     reveal: reveal ? { rank: reveal.rank, suit: reveal.suit } : null
   };
 }
+function completeGame(game, message) {
+  game.finished = true;
+  game.chat = [];
+  game.message = message;
+}
 function finishIfNeeded(game) {
   if (game.players.some(player => player.cards.length === 0)) {
-    game.finished = true;
-    game.message = 'A player ran out of cards. The round is complete.';
+    completeGame(game, 'A player ran out of cards. The round is complete.');
   }
 }
 function nextTurn(game) {
@@ -87,8 +91,7 @@ function nextTurn(game) {
   if (game.finalTurns > 0) {
     game.finalTurns -= 1;
     if (game.finalTurns === 0) {
-      game.finished = true;
-      game.message = 'Final turns are complete. Scores are revealed.';
+      completeGame(game, 'Final turns are complete. Scores are revealed.');
     }
   }
 }
@@ -115,7 +118,7 @@ function request(body) {
     if (game) return error('This room name is already in use.', 409);
     const seats = Math.max(3, Math.min(5, Number(body.seats) || 3));
     const deck = makeDeck();
-    game = { room, seats, deck, discard: [deck.pop()], players: [{ id: session, name, cards: deal(deck), lastSeen: Date.now() }], turn: 0, pending: null, finalTurns: 0, ready: [], previewUntil: Number.POSITIVE_INFINITY, swapCardIds: [], lastSwap: null, finished: false, message: `${name} created the room.` };
+    game = { room, seats, deck, discard: [deck.pop()], players: [{ id: session, name, cards: deal(deck), lastSeen: Date.now() }], turn: 0, pending: null, finalTurns: 0, ready: [], previewUntil: Number.POSITIVE_INFINITY, swapCardIds: [], lastSwap: null, chat: [], finished: false, message: `${name} created the room.` };
     rooms.set(room, game);
     return [200, view(game, session)];
   }
@@ -137,6 +140,15 @@ function request(body) {
   if (!player) return error('Join the room before playing.', 403);
   player.lastSeen = Date.now();
   if (body.type === 'state') return [200, view(game, session)];
+  if (body.type === 'chat') {
+    if (game.finished) return error('Chat is cleared after the round ends.', 409);
+    if (game.ready.length !== game.seats || Date.now() < game.previewUntil) return error('Chat opens when the round begins.', 409);
+    const text = String(body.message || '').trim().slice(0, 240);
+    if (!text) return error('Write a message before sending it.');
+    game.chat.push({ id: randomUUID(), name: player.name, text });
+    if (game.chat.length > 50) game.chat.shift();
+    return [200, view(game, session)];
+  }
   if (game.finished) return error('This round is already complete.', 409);
   if (game.players.length !== game.seats) return error('Waiting for all players to join.', 409);
   if (body.action === 'start-game') {
@@ -190,7 +202,7 @@ function request(body) {
       game.pending = { owner: session, card: game.discard.pop(), source: 'discard', expiresAt: Date.now() + 15000 };
     } else {
       replenishDeck(game);
-      if (!game.deck.length) { game.finished = true; game.message = 'The deck ran out. Scores are revealed.'; return [200, view(game, session)]; }
+      if (!game.deck.length) { completeGame(game, 'The deck ran out. Scores are revealed.'); return [200, view(game, session)]; }
       game.pending = { owner: session, card: game.deck.pop(), source: 'deck', expiresAt: Date.now() + 15000 };
     }
     game.message = `${player.name} drew a card.`;
