@@ -179,27 +179,23 @@ function request(body) {
   } else if (action === 'power-swap' && game.pending?.owner === session && game.pending.source === 'deck' && ['J', 'Q'].includes(game.pending.card.rank)) {
     const first = playerById(game, String(body.firstPlayer)); const second = playerById(game, String(body.secondPlayer));
     const firstIndex = Number(body.firstIndex); const secondIndex = Number(body.secondIndex);
-    if (!first?.cards[firstIndex] || !second?.cards[secondIndex] || (first.id === second.id && firstIndex === secondIndex)) return error('Choose two different table cards.');
+    if (!first?.cards[firstIndex] || !second?.cards[secondIndex] || [first.id, second.id].filter(id => id === session).length !== 1) return error('Choose one of your cards and one opponent card.');
     [first.cards[firstIndex], second.cards[secondIndex]] = [second.cards[secondIndex], first.cards[firstIndex]];
     game.discard.push(game.pending.card); nextTurn(game);
   } else if (action === 'match' && game.pending?.owner === session) {
-    const targets = Array.isArray(body.targets) ? body.targets : [];
-    const replacements = Array.isArray(body.replacements) ? body.replacements.map(Number) : [];
-    if (!targets.length) return error('Select at least one matching card.');
-    const hits = targets.map(target => ({ player: playerById(game, String(target.player)), index: Number(target.index) }));
-    const uniqueTargets = new Set(hits.map(hit => `${hit.player?.id}:${hit.index}`));
-    if (uniqueTargets.size !== hits.length || hits.some(hit => !hit.player?.cards[hit.index] || hit.player.cards[hit.index].rank !== game.pending.card.rank)) {
-      const penalty = game.deck.pop(); if (penalty) player.cards.push(penalty); game.discard.push(game.pending.card); nextTurn(game);
-      return [200, view(game, session)];
+    const target = playerById(game, String(body.target));
+    const index = Number(body.index);
+    if (!target?.cards[index] || target.id === session) return error('Choose one opponent card to match.');
+    game.discard.push(game.pending.card);
+    if (target.cards[index].rank === game.pending.card.rank) {
+      target.cards.splice(index, 1);
+      drawPenalty(game, target, 2);
+      game.message = `${player.name} correctly matched ${target.name}'s card. ${target.name} drew two penalty cards.`;
+    } else {
+      drawPenalty(game, player, 2);
+      game.message = `${player.name} called a wrong opponent match and drew two penalty cards.`;
     }
-    const ownHits = hits.filter(hit => hit.player.id === session).sort((a, b) => b.index - a.index);
-    const foreignHits = hits.filter(hit => hit.player.id !== session);
-    const ownTargetIndexes = new Set(ownHits.map(hit => hit.index));
-    const uniqueReplacements = new Set(replacements);
-    if (replacements.length !== foreignHits.length || uniqueReplacements.size !== replacements.length || replacements.some(index => !player.cards[index] || ownTargetIndexes.has(index))) return error('Choose one different card from your hand to replace each opponent card.');
-    foreignHits.forEach((hit, position) => { hit.player.cards[hit.index] = player.cards[replacements[position]]; });
-    [...new Set([...ownTargetIndexes, ...replacements])].sort((a, b) => b - a).forEach(index => player.cards.splice(index, 1));
-    game.discard.push(game.pending.card); finishIfNeeded(game); if (!game.finished) nextTurn(game);
+    nextTurn(game);
   } else if (action === 'cabo' && !game.pending) {
     game.finalTurns = game.players.length - 1; game.message = `${player.name} called Cabo. Everyone else gets one final turn.`; nextTurn(game);
   } else return error('That move is not available now.');
